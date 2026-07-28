@@ -1,29 +1,74 @@
 # Memora
 
-Memory governance for AI agents.
+Memora is a governance and observability layer for persistent AI memory. This repository currently
+contains **Phase 0 only**: the service foundation and its infrastructure. Memory-domain behavior,
+authentication, provider integrations, and a frontend are intentionally deferred.
 
-Memora detects stale, duplicate, contradictory, superseded, and policy-violating memories before they degrade agent behavior. It is designed as an independent governance and observability layer over existing memory stores.
+## Prerequisites
 
-## Status
+- Docker with Docker Compose v2
+- GNU Make
+- For host-side development: Python 3.12
 
-MVP specification and Phase 0 implementation planning.
+## Start and verify the stack
 
-## Product specification
+```bash
+cp .env.example .env
+make up
+make migrate
+curl --fail http://localhost:8000/health
+curl --fail http://localhost:8000/ready
+```
 
-The complete PRD is organized under [`docs/prd/`](docs/prd/README.md). Codex and other coding agents should read [`AGENTS.md`](AGENTS.md) before making changes.
+Expected endpoint responses are `{"status":"ok"}` and a readiness response identifying PostgreSQL
+and Redis as ready. Stop and remove the containers with `make down`. Named database and Redis
+volumes are retained.
 
-## Initial implementation scope
+## Local development
 
-Phase 0 establishes the repository foundation only:
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
+cp .env.example .env
+```
 
-- Python 3.12
-- FastAPI
-- PostgreSQL 16 with pgvector
-- Redis and Dramatiq
-- Async SQLAlchemy 2 and Alembic
-- Structured logging
-- Docker Compose
-- Health and readiness endpoints
-- Ruff, mypy, and pytest
+The example environment targets Compose service names. When running the API directly, change
+`postgres` and `redis` in `.env` to `localhost`.
 
-Memory-domain features are explicitly deferred until Phase 0 passes its acceptance criteria.
+Run the complete local quality gate:
+
+```bash
+make format
+make lint
+make test
+```
+
+Run each verification command explicitly:
+
+```bash
+docker compose config
+docker compose up --build -d
+docker compose ps
+curl --fail http://localhost:8000/health
+curl --fail http://localhost:8000/ready
+docker compose run --rm api alembic upgrade head
+ruff format --check .
+ruff check .
+mypy src
+pytest
+docker compose down
+```
+
+## Architecture
+
+- FastAPI exposes thin liveness and readiness handlers.
+- The readiness service checks PostgreSQL through SQLAlchemy's async engine and Redis through its
+  async client; FastAPI dependency injection makes this behavior independently testable.
+- Configuration is environment-based and validated by Pydantic Settings.
+- Structlog emits UTC-timestamped JSON request events with request IDs, duration, and outcome.
+- Alembic's initial migration enables pgvector; no domain tables are introduced in Phase 0.
+- Dramatiq is configured with Redis in a separate worker process. No domain tasks exist yet.
+
+The Compose credentials are local development defaults, not production secrets. Override all
+credentials and deployment settings outside source control for non-local environments.
